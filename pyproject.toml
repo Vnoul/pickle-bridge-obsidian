@@ -3,14 +3,14 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pickle-bridge"
+name = "pickle-bridge-obsidian"
 version = "0.1.0"
-description = "피클(Pickle) 모바일 AI 비서를 터미널과 AI 에이전트에서 호출하는 CLI 브리지"
+description = "Google Drive 의 Obsidian 볼트를 우편함으로, 피클·뮤즈 같은 AI 비서를 터미널과 AI 에이전트에서 호출하는 CLI 브리지 (pickle-bridge 포크)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
-authors = [{ name = "Declan" }]
-keywords = ["pickle", "cli", "ai-assistant", "google-sheets", "apps-script", "mcp"]
+authors = [{ name = "Declan" }, { name = "Vnoul" }]
+keywords = ["pickle", "cli", "ai-assistant", "obsidian", "google-drive", "mcp"]
 classifiers = [
   "Environment :: Console",
   "Intended Audience :: End Users/Desktop",
@@ -22,14 +22,15 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Source = "https://github.com/DeclanJeon/pickle-bridge"
+Source = "https://github.com/Vnoul/pickle-bridge-obsidian"
+Upstream = "https://github.com/DeclanJeon/pickle-bridge"
 
 [project.scripts]
-pickle = "pickle_bridge.cli:main"
-pickle-mcp = "pickle_bridge.mcp:main"
+pob = "pickle_bridge_obsidian.cli:main"
+pob-mcp = "pickle_bridge_obsidian.mcp:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pickle_bridge"]
+packages = ["src/pickle_bridge_obsidian"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

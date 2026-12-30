@@ -1,6 +1,6 @@
-"""pickle MCP 서버 (stdio JSON-RPC 2.0) — 에이전트가 피클에게 일을 맡길 수 있게 한다.
+"""pob MCP 서버 (stdio JSON-RPC 2.0) — 에이전트가 피클·뮤즈 같은 AI 비서에게 일을 맡길 수 있게 한다.
 
-실행: `pickle-mcp` 또는 `pickle mcp`
+실행: `pob-mcp` 또는 `pob mcp`
 """
 from __future__ import annotations
 
@@ -9,23 +9,25 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
-from . import __version__
-from .client import DONE, Bridge, BridgeError
+from . import __version__, config
+from .vault import DONE, Bridge, BridgeError
 
 PROTOCOL = "2024-11-05"
-SERVER_INFO = {"name": "pickle-bridge", "version": __version__}
+SERVER_INFO = {"name": "pickle-bridge-obsidian", "version": __version__}
 
 TOOLS: List[Dict[str, Any]] = [
     {
-        "name": "pickle_ask",
+        "name": "bridge_ask",
         "description": (
-            "폰의 피클(Pickle) AI 비서에게 작업을 맡긴다(전화·예약·조사·요약·정리 등). "
-            "구글 시트를 경유하므로 보통 5분 이내에 처리되고, 결과가 올 때까지 기다렸다가 답변과 상세 결과를 반환한다."
+            "폰의 AI 비서(피클, 뮤즈 등)에게 작업을 맡긴다(전화·예약·조사·요약·정리 등). "
+            "Google Drive 의 Obsidian 노트를 경유하므로 보통 5~10분 걸리고, 결과가 올 때까지 기다렸다가 답변과 상세 결과를 반환한다."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "task": {"type": "string", "description": "피클에게 시킬 일을 자연스러운 한국어 한 문단으로."},
+                "task": {"type": "string", "description": "비서에게 시킬 일을 자연스러운 한국어 한 문단으로."},
+                "to": {"type": "string", "description": "받을 비서/에이전트 이름(pickle, muse, claude …). 비우면 기본 비서."},
+                "from": {"type": "string", "default": "pc", "description": "보내는 이 이름. 에이전트라면 자기 이름."},
                 "wait_seconds": {"type": "integer", "default": 600, "description": "결과를 기다릴 최대 초."},
                 "category": {"type": "string", "enum": ["task", "briefing", "idea", "quick_action"], "default": "task"},
             },
@@ -33,16 +35,33 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
-        "name": "pickle_status",
-        "description": "맡긴 피클 작업의 상태/답변을 조회한다. id 를 주면 그 작업, 없으면 최근 목록.",
+        "name": "bridge_status",
+        "description": "맡긴 작업의 상태/답변을 조회한다. id 를 주면 그 작업, 없으면 최근 목록(to 로 거르기, to=pc 는 비서가 나에게 보낸 것).",
         "inputSchema": {
             "type": "object",
-            "properties": {"id": {"type": "string"}, "limit": {"type": "integer", "default": 10}},
+            "properties": {"id": {"type": "string"}, "to": {"type": "string"}, "limit": {"type": "integer", "default": 10}},
         },
     },
     {
-        "name": "pickle_cancel",
-        "description": "아직 처리되지 않은 피클 작업을 취소 표시한다.",
+        "name": "bridge_reply",
+        "description": (
+            "나(에이전트) 앞으로 온 작업에 답한다. bridge_status(to=<내 이름>) 에서 status=pending 인 일을 처리한 뒤 "
+            "status=done 과 reply(요약)/result(상세)를 적는다. 시작할 때 status=running 으로 먼저 표시해도 된다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "status": {"type": "string", "enum": ["running", "done", "failed"], "default": "done"},
+                "reply": {"type": "string"},
+                "result": {"type": "string"},
+            },
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "bridge_cancel",
+        "description": "아직 처리되지 않은 작업을 취소 표시한다.",
         "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
     },
 ]
@@ -55,11 +74,12 @@ def _text(payload: Any) -> Dict[str, Any]:
 
 def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     bridge = Bridge()
-    if name == "pickle_ask":
+    if name == "bridge_ask":
         task = str(args.get("task", "")).strip()
         if not task:
             return {"isError": True, **_text("task 가 비어 있습니다.")}
-        row = bridge.add(task, category=args.get("category", "task"))
+        to = str(args.get("to") or config.load()["to"])
+        row = bridge.add(task, to=to, category=args.get("category", "task"), sender=str(args.get("from") or "pc"))
         task_id = row["id"]
         deadline = time.time() + int(args.get("wait_seconds", 600))
         while time.time() < deadline:
@@ -72,6 +92,7 @@ def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                     "isError": not ok,
                     **_text({
                         "id": task_id,
+                        "to": to,
                         "status": cur.get("status"),
                         "task": cur.get("task"),
                         "reply": cur.get("reply"),
@@ -84,14 +105,16 @@ def call_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                 "id": task_id,
                 "status": "pending",
                 "task": task,
-                "note": "아직 처리 전입니다. 나중에 pickle_status(id) 로 확인하세요.",
+                "note": "아직 처리 전입니다. 나중에 bridge_status(id) 로 확인하세요.",
             }),
         }
-    if name == "pickle_status":
+    if name == "bridge_status":
         if args.get("id"):
             return _text(bridge.get(str(args["id"])))
-        return _text(bridge.rows(int(args.get("limit", 10))))
-    if name == "pickle_cancel":
+        return _text(bridge.rows(int(args.get("limit", 10)), to=args.get("to")))
+    if name == "bridge_reply":
+        return _text(bridge.reply(str(args["id"]), str(args.get("status") or "done"), args.get("reply"), args.get("result")))
+    if name == "bridge_cancel":
         return _text(bridge.cancel(str(args["id"])))
     return {"isError": True, **_text("unknown tool: %s" % name)}
 

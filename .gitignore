@@ -12,3 +12,6 @@ deploy/
 docs/
 .clasp.json
 .clasprc.json
+
+# 로컬 테스트
+.venv/
